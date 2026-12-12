@@ -33,6 +33,7 @@ test('dashboard scans, saves, restores and handles GitHub limits', async()=>{
   const html = await readFile(new URL('./index.html',import.meta.url),'utf8');
   const code = html.split('<script>')[1].split('</script>')[0];
   class Element {
+    checked=false;
     value=''; children=[]; selectedIndex=0;
     append(...nodes){this.children.push(...nodes);}
     replaceChildren(...nodes){this.children=nodes;}
@@ -43,7 +44,7 @@ test('dashboard scans, saves, restores and handles GitHub limits', async()=>{
     getElementById:id=>fields[id]??=new Element(),
     createElement:()=>new Element(), querySelectorAll:()=>tabs
   };
-  const localStorage = {getItem(){return this.saved;},setItem(k,v){this.saved=v;}};
+  const localStorage = {getItem(){return this.saved??null;},setItem(k,v){this.saved=v;}};
   const run = fetch=>vm.runInNewContext(code,{document,Option:Element,localStorage,fetch,URLSearchParams,AbortSignal});
   run(async()=>Response.json({items:sample}));
   document.getElementById('age').value='90';
@@ -57,5 +58,148 @@ test('dashboard scans, saves, restores and handles GitHub limits', async()=>{
   fields.cards.children[0].children.at(-1).children[1].onclick();
   await fields.scan.onclick();
   assert.match(fields.status.textContent,/limited/);
+  assert.equal(tabs[1].textContent,"Saved 0");
+  tabs[0].onclick();
   assert.equal(fields.cards.children.length,8);
+});
+
+async function dashboardHelpers() {
+  const html = await readFile(new URL('./index.html', import.meta.url), 'utf8');
+  const match = html.match(/\/\/ Pure helpers([\s\S]*?)\/\/ End helpers/);
+  assert.ok(match, 'Expected dashboard helper section');
+  return vm.runInNewContext(match[1] + '\n;({ validateWorkspace, refresh })');
+}
+
+test('workspace import validates links, unique identities and item state', async () => {
+  const { validateWorkspace } = await dashboardHelpers();
+  const project = { name: 'Books', q: 'epub' };
+  const other = { name: 'Reading', q: 'reader' };
+  const item = { p: project.name, id: 'example/tool', description: 'A reader', state: 1, note: 'Try next' };
+  const valid = { projects: [project, other], items: [item, { ...item, p: other.name, state: 2 }] };
+  assert.equal(validateWorkspace(JSON.parse(JSON.stringify(valid))), true);
+  assert.equal(validateWorkspace({ projects: [project], items: [{ ...item, state: 0 }] }), true);
+  for (const bad of [
+    null, {}, { ...valid, items: null },
+    { ...valid, projects: [...valid.projects, { name: 'books', q: 'validator' }] },
+    { ...valid, items: [item, { ...item, state: 2 }] },
+    ...[{ state: 3 }, { state: -1 }, { state: '1' }, { p: 'Missing' },
+      { id: 'only-a-name' }, { id: 'https://example.org/tool' }, { id: 'a/b/c' }]
+      .map(patch => ({ ...valid, items: [{ ...item, ...patch }] }))
+  ]) assert.equal(validateWorkspace(bad), false, JSON.stringify(bad));
+});
+
+const dashboardTime = Date.parse('2026-05-20T12:00:00Z');
+function dashboardRow(id, description = 'EPUB reader') {
+  return {
+    full_name: id, description, topics: [], language: 'JavaScript',
+    created_at: '2026-04-11T09:00:00Z', pushed_at: '2026-05-19T09:00:00Z',
+    stargazers_count: 18, license: { spdx_id: 'MIT' },
+    private: false, fork: false, archived: false
+  };
+}
+
+test('new matches are unique, ranked by keyword fit and capped at five', async () => {
+  const { refresh } = await dashboardHelpers();
+  const project = { name: 'Books', q: 'epub validator' };
+  const existing = [];
+  const first = dashboardRow('demo/reader', 'An EPUB reader');
+  const best = dashboardRow('demo/check', 'EPUB validator for books');
+  const rows = [first, best, { ...best }, ...Array.from({ length: 8 }, (_, i) =>
+    dashboardRow('demo/reader' + i))];
+  const fresh = refresh(existing, project, rows, dashboardTime);
+  assert.equal(existing.length, 0);
+  assert.equal(fresh.length, 5);
+  assert.equal(fresh[0].id, best.full_name);
+  assert.equal(new Set(fresh.map(row => row.id.toLowerCase())).size, fresh.length);
+  for (const row of fresh) {
+    assert.ok(Number.isFinite(row.score) && row.score >= 0 && row.score <= 100);
+  }
+});
+
+test('refresh updates saved and hidden snapshots without losing notes or crossing projects', async () => {
+  const { refresh } = await dashboardHelpers();
+  const project = { name: 'Books', q: 'epub' };
+  const existing = [
+    { p: 'Books', id: 'demo/one', state: 1, description: 'Old', stars: 2, note: 'Keep this' },
+    { p: 'Books', id: 'demo/two', state: 2, description: 'Old', stars: 1, note: 'Not suitable' },
+    { p: 'Other', id: 'demo/one', state: 0, description: 'Separate project', stars: 6 }
+  ];
+  const other = { ...existing[2] };
+  const rows = ['one', 'two', 'three', 'three'].map(name => dashboardRow('demo/' + name));
+  const fresh = refresh(existing, project, rows, dashboardTime);
+  assert.equal(existing.length, 3);
+  assert.equal(fresh.length, 1);
+  assert.equal(fresh[0].id, 'demo/three');
+  assert.deepEqual(existing.map(row => row.state), [1, 2, 0]);
+  assert.deepEqual(existing.slice(0, 2).map(row => row.note), ['Keep this', 'Not suitable']);
+  for (const row of existing.slice(0, 2)) assert.equal(row.stars, 18);
+  assert.deepEqual(existing[2], other);
+  assert.equal(refresh([...existing, ...fresh], project, rows, dashboardTime).length, 0);
+});
+
+test('digest prioritizes evidence, handles missing fields and renders safe Markdown', async t=>{
+  const {formatMarkdown} = await import('./digest.mjs');
+  const dir = await mkdtemp(join(tmpdir(),'radar-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const now = Date.parse('2026-03-02');
+  const rows = [
+    null, {full_name:'owner/..'}, {full_name:'owner/empty',license:{spdx_id:'NOASSERTION'}},
+    {full_name:'example/hot',stargazers_count:999999},
+    {full_name:'sample/epub',topics:['validator'],pushed_at:'2026-02-27',description:'[link](url)\n<img>'},
+    {full_name:'Sample/EPUB'}
+  ];
+  const mock = async ()=>Response.json({items:rows});
+  const results = await digest('epub validator',dir,mock,now);
+  assert.equal(results.length,3);
+  assert.equal(results[0].repository,'sample/epub');
+  assert.ok(results[0].reasons.some(s=>s.includes('validator')));
+  assert.ok(results[0].score > results[1].score);
+  assert.equal(results.find(r=>r.repository==='owner/empty').license,'Unknown');
+  const report = formatMarkdown('epub validator',results,new Date(now).toISOString());
+  assert.match(report,/https:\/\/github.com\/sample\/epub/);
+  assert.doesNotMatch(report,/<img>|\[link\]\(url\)|undefined/);
+});
+
+test('digest reports retry guidance and does not consume failed matches', async t=>{
+  const dir = await mkdtemp(join(tmpdir(),'radar-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const limited = async ()=>new Response(null,{status:429,headers:{'Retry-After':'42'}});
+  await assert.rejects(digest('epub',dir,limited),/42 seconds/);
+  await assert.rejects(digest('epub',dir,async()=>Response.json({})),/Unexpected response/);
+  const mock = async url=>url.startsWith('http://127.0.0.1:')
+    ? new Response(null,{status:503}) : Response.json({items:[{full_name:'owner/tool'}]});
+  await assert.rejects(digest('epub',dir,mock,Date.now(),'demo'),/503/);
+  assert.equal((await digest('epub',dir,mock)).length,1);
+});
+
+test('backup restore is validated and a stale tab cannot overwrite another tab', async()=>{
+  const html=await readFile(new URL('./index.html', import.meta.url),'utf8');
+  const code=html.split('<script>')[1].split('</script>')[0];
+  const storage={data:null,getItem(){return this.data;},setItem(k,v){this.data=v;}};
+  const start=()=>{
+    class El {
+      value=''; selectedIndex=0; children=[];
+      append(...children){this.children.push(...children);}
+      replaceChildren(...children){this.children=children;}
+      setAttribute(){} close(){} showModal(){}
+    }
+    const fields={}, tabs=[new El(),new El(),new El()];
+    const document={getElementById:id=>fields[id]??=new El(),createElement:()=>new El(),
+      querySelectorAll:sel=>sel==='nav button'?tabs:[]};
+    vm.runInNewContext(code,{document,localStorage:storage,Option:El,confirm:()=>true});
+    return fields;
+  };
+  const current=start(), stale=start();
+  const payload={format:'repo-radar-v1',workspace:{
+    projects:[{name:'Books',q:'epub'}],items:[{id:'example/app',p:'Books',description:'test',state:1,note:'trial'}]
+  }};
+  const load=async value=>current.import.onchange({target:{files:[{size:200,text:async()=>JSON.stringify(value)}]}});
+  await load(payload);
+  assert.equal(JSON.parse(storage.data).items[0].note,'trial');
+  const original=storage.data;
+  await load({...payload,workspace:{projects:[],items:payload.workspace.items}});
+  assert.match(current.restoreStatus.textContent,/Invalid/);
+  stale.cards.children[0].children.at(-1).children[1].onclick();
+  assert.match(stale.warning.textContent,/newer workspace/);
+  assert.equal(storage.data,original);
 });
