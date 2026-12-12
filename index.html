@@ -3,7 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Repo Radar · Community Edition</title>
+<title>RepoDawn Community</title>
+<meta name="description" content="Find and compare public GitHub repositories for your projects. Keep your RepoDawn Community shortlist and notes in your browser.">
 <style>
 *{box-sizing:border-box}
 :root{--bg:#f5f7f5;--ink:#142f2b;--muted:#516863;--green:#105f4a;--line:#dbe4de;--lime:#bbfa82}
@@ -121,20 +122,29 @@ dialog .danger{color:#873529}
 </style>
 <header>
 <div class="brand">
-<svg viewBox="0 0 40 40" width="37" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#bafa72"/><path d="M32 17a13 13 0 1 1-9-10M26 21a6 6 0 1 1-7-7M19 21 32 8" stroke="#15342c" stroke-width="2.6" fill="none"/></svg>
-<strong>Repo Radar</strong><span>Community</span>
+<svg viewBox="0 0 40 40" width="37" aria-hidden="true">
+  <rect width="40" height="40" rx="12" fill="#103b33"/>
+  <path d="M11 24a9 9 0 0 1 18 0Z" fill="#ffcc7f"/>
+  <g fill="none" stroke-linecap="round" stroke-width="2.4">
+    <path d="M20 7v4M8 12l3 3m21-3-3 3" stroke="#ffcc7f"/>
+    <path d="M6 24h28M13 30h14" stroke="#bbfa82"/>
+  </g>
+</svg>
+<strong>RepoDawn</strong><span>Community</span>
 </div>
-<a class="button" href="https://github.com/zachthasan-pixel/repo-radar-community">Source</a>
+<a class="button" href="https://github.com/zachthasan-pixel/repodawn-community">Source</a>
 <button id="backups">Backups</button>
 </header>
 <main>
 <div class="hero">
 <svg viewBox="0 0 400 400" aria-hidden="true">
-<g stroke="#4c7969" fill="none"><circle cx="200" cy="200" r="70"/><circle cx="200" cy="200" r="125"/><circle cx="200" cy="200" r="180"/>
-<path d="M0 200H400M200 0V400M50 50L350 350M50 350L350 50" stroke-dasharray="5 7"/></g>
-<path fill="#93f993" opacity=".19" d="M200 200L372 147A180 180 0 0 1 353 295Z"/>
-<path stroke="#b8f886" stroke-width="2" d="M200 200L353 295"/>
-<g fill="#b8f886"><circle cx="260" cy="236" r="6"/><circle cx="80" cy="165" r="5"/><circle cx="324" cy="188" r="4"/></g></svg>
+<defs><linearGradient id="dawn" x2="0" y2="1"><stop stop-color="#ffcc7f"/><stop offset="1" stop-color="#ffcc7f" stop-opacity=".2"/></linearGradient></defs>
+<g stroke="#4c7969" fill="none">
+  <path d="M78 232a151 151 0 0 1 302 0M115 232a114 114 0 0 1 228 0M151 232a78 78 0 0 1 156 0"/>
+</g>
+<path fill="url(#dawn)" d="M174 232a55 55 0 0 1 110 0Z"/>
+<path fill="none" stroke="#b8f886" opacity=".7" stroke-linecap="round" stroke-width="2" d="M62 232h338M131 242h196M188 252h82"/>
+<g fill="#ffcc7f"><circle cx="99" cy="155" r="3"/><circle cx="325" cy="171" r="4"/><circle cx="155" cy="207" r="3"/></g></svg>
 <h1>Repository feed</h1>
 <p>Find GitHub projects worth a closer look. Save a shortlist and compare up to three.</p>
 <div class="row">
@@ -171,14 +181,14 @@ dialog .danger{color:#873529}
 <div id="status" role="status"></div>
 <section id="cards" aria-label="Repositories"></section>
 <button id="more" hidden>Show more</button>
-<small>Community Edition · Stored in this browser. GitHub receives the search keywords and filters. Verify licenses before reuse. Independent of GitHub.</small>
+<small>RepoDawn Community · Stored in this browser. GitHub receives the search keywords and filters. Verify licenses before reuse. Independent of GitHub.</small>
 <div id="tray" class="row" hidden><span id="count"></span><button id="compare">Compare</button><button class="plain" id="reset">Clear</button></div>
 </main>
 <dialog id="settings" aria-labelledby="projectTitle">
 <div class="split"><h2 id="projectTitle">New project</h2><button data-close>Cancel</button></div>
 <form id="edit">
-<label>Project name<input id="title" required maxlength="50" placeholder="Book studio"></label>
-<label>GitHub keywords<input id="terms" required maxlength="120" placeholder="epub validator"></label>
+<label>Project name<input id="title" required maxlength="50" placeholder="Analytics dashboard"></label>
+<label>GitHub keywords<input id="terms" required maxlength="120" placeholder="chart library"></label>
 <p class="muted">Use public keywords only. Changing a search keeps its existing results and notes.</p>
 <p id="formError" role="alert"></p>
 <div class="row"><button class="primary">Save search</button><button class="danger" type="button" id="remove">Delete project</button></div>
@@ -271,7 +281,7 @@ const tabs = [...document.querySelectorAll('nav button')].slice(0,3);
 const storageKey = 'repo-radar-community-v1';
 const examples = [
   ['Web quality','seo crawler','crawlseo/crawlseo','Explore how a crawler can connect technical issues with search performance.'],
-  ['Publishing','epub','b1rdmania/epubkit','Check table-of-contents cleanup on a copy of an ebook intended for an e-ink display.'],
+  ['Data visualization','data visualization','d3/d3','Try plotting your own data as an interactive chart and check how it looks on a phone.'],
   ['API development','OpenAPI validation','mockzilla/mockzilla','Test how an API client responds to delays or unexpected errors.']
 ];
 let db = {
@@ -541,10 +551,10 @@ $('export').onclick=()=>{
     r.reason?r.score:'',r.reason,r.note
   ].map(csv).join(','));
   lines.unshift('Project,Repository,URL,Description,Language,License,Stars,Created,Pushed,Match,Reasons,Notes');
-  download('repo-radar.csv',lines.join('\r\n'),'text/csv;charset=utf-8');
+  download('repodawn-community.csv',lines.join('\r\n'),'text/csv;charset=utf-8');
 };
 $('backups').onclick=()=>$('backupDialog').showModal();
-$('backup').onclick=()=>download('repo-radar-'+Date.now()+'.json',
+$('backup').onclick=()=>download('repodawn-community-'+Date.now()+'.json',
   JSON.stringify({format:'repo-radar-v1',workspace:db}),'application/json');
 $('import').onchange=async e=>{
   const file=e.target.files[0];
@@ -555,7 +565,7 @@ $('import').onchange=async e=>{
     if (file.size>16000000) throw Error('Backup exceeds 16 MB.');
     const backup=JSON.parse(await file.text());
     const next=backup.workspace;
-    if (backup.format!=='repo-radar-v1' || !validateWorkspace(next)) throw Error('Invalid Repo Radar backup.');
+    if (backup.format!=='repo-radar-v1' || !validateWorkspace(next)) throw Error('Invalid RepoDawn Community backup.');
     if (!confirm('Replace this workspace with '+next.projects.length+' projects and '+next.items.length+' results?')) return;
     if (!persist(next)) throw Error('Could not restore the file. Check available storage or reload this tab.');
     db=next;
