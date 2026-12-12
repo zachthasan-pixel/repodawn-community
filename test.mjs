@@ -156,6 +156,7 @@ test('digest prioritizes evidence, handles missing fields and renders safe Markd
   assert.ok(results[0].score > results[1].score);
   assert.equal(results.find(r=>r.repository==='owner/empty').license,'Unknown');
   const report = formatMarkdown('epub validator',results,new Date(now).toISOString());
+  assert.match(report,/^# RepoDawn Community · epub validator\n/);
   assert.match(report,/https:\/\/github.com\/sample\/epub/);
   assert.doesNotMatch(report,/<img>|\[link\]\(url\)|undefined/);
 });
@@ -174,8 +175,13 @@ test('digest reports retry guidance and does not consume failed matches', async 
 
 test('backup restore is validated and a stale tab cannot overwrite another tab', async()=>{
   const html=await readFile(new URL('./index.html', import.meta.url),'utf8');
+  assert.ok(html.includes('<title>RepoDawn Community</title>'));
   const code=html.split('<script>')[1].split('</script>')[0];
-  const storage={data:null,getItem(){return this.data;},setItem(k,v){this.data=v;}};
+  const downloads=[];
+  const storage={data:null,
+    getItem(k){assert.equal(k,'repo-radar-community-v1');return this.data;},
+    setItem(k,v){assert.equal(k,'repo-radar-community-v1');this.data=v;}
+  };
   const start=()=>{
     class El {
       value=''; selectedIndex=0; children=[];
@@ -186,7 +192,10 @@ test('backup restore is validated and a stale tab cannot overwrite another tab',
     const fields={}, tabs=[new El(),new El(),new El()];
     const document={getElementById:id=>fields[id]??=new El(),createElement:()=>new El(),
       querySelectorAll:sel=>sel==='nav button'?tabs:[]};
-    vm.runInNewContext(code,{document,localStorage:storage,Option:El,confirm:()=>true});
+    vm.runInNewContext(code+'\ndownload=capture;',{
+      document,localStorage:storage,Option:El,confirm:()=>true,
+      capture:(name,body)=>downloads.push({name,body})
+    });
     return fields;
   };
   const current=start(), stale=start();
@@ -196,6 +205,11 @@ test('backup restore is validated and a stale tab cannot overwrite another tab',
   const load=async value=>current.import.onchange({target:{files:[{size:200,text:async()=>JSON.stringify(value)}]}});
   await load(payload);
   assert.equal(JSON.parse(storage.data).items[0].note,'trial');
+  current.backup.onclick();
+  current.export.onclick();
+  assert.match(downloads[0].name,/^repodawn-community-\d+\.json$/);
+  assert.deepEqual(JSON.parse(downloads[0].body),payload);
+  assert.equal(downloads[1].name,'repodawn-community.csv');
   const original=storage.data;
   await load({...payload,workspace:{projects:[],items:payload.workspace.items}});
   assert.match(current.restoreStatus.textContent,/Invalid/);
