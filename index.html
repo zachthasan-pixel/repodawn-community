@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Repo Radar · Community Edition</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f8f5;color:#16332e;font:16px/1.5 system-ui,sans-serif}
+main,header{max-width:1120px;margin:auto;padding:24px}
+header,nav,form,footer,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{border-bottom:1px solid #d5dfdb}
+header strong{letter-spacing:-1px;font-size:22px}
+header a{margin-left:auto}
+svg{width:38px}
+small,summary,#status{color:#506760;font-size:14px}
+h1{font:normal clamp(34px,5vw,56px)/1.1 Georgia,serif;letter-spacing:-1.6px;margin:20px 0}
+input,select,button,a{background:white;font:inherit;font-size:15px;padding:10px 14px;border:1px solid #cddad5;border-radius:10px;color:inherit;cursor:pointer;max-width:100%}
+input{cursor:text;min-width:0;flex:1 1 170px}
+button:hover,a:hover{border-color:#167359}
+button:disabled{opacity:.55;cursor:default}
+button[aria-pressed=true]{color:#094b38;background:#d9f3df;font-weight:600}
+.primary{background:#105b48;border-color:transparent;color:white;font-weight:600}
+a{text-decoration:none}
+details{padding:14px 0}
+summary{cursor:pointer;margin-bottom:10px}
+nav{margin:20px 0 14px}
+nav button,footer button{background:none;border-color:transparent}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(315px,100%),1fr));gap:16px;margin:15px 0}
+article{background:white;border:1px solid #dce6e0;border-radius:17px;padding:21px;overflow-wrap:anywhere;display:flex;flex-direction:column}
+article b{font-size:13px;letter-spacing:.7px;color:#13684d}
+h2{margin:10px 0 0;font-size:22px;letter-spacing:-.6px}
+p{margin:12px 0 20px}
+footer{gap:3px;margin-top:auto;padding-top:13px}
+footer>*{font-size:14px;padding:9px}
+footer button:last-child{margin-left:auto}
+#status{min-height:22px}
+#edit{margin-bottom:10px}
+@media(max-width:620px){main,header{padding:16px}nav button{padding:8px}select,#filter{width:100%}header small{width:100%;order:3}}
+</style>
+<header>
+<svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#bafa72"/><path d="M32 17a13 13 0 1 1-9-10M26 21a6 6 0 1 1-7-7M19 21 32 8" stroke="#15342c" stroke-width="2.6" fill="none"/></svg>
+<strong>Repo Radar</strong><small>Community Edition</small>
+<a href="https://github.com/zachthasan-pixel/repo-radar-community">Source code</a>
+</header>
+<main>
+<h1>Find tools for your projects</h1>
+<div class="line">
+<select id="project" aria-label="Project"></select>
+<select id="age" aria-label="Search window">
+<option value="90">Created in 90 days</option><option value="30">Created in 30 days</option>
+<option value="7">Created in 7 days</option><option value="0">Active in 90 days</option>
+</select>
+<button class="primary" id="scan">Scan GitHub</button>
+<button id="add">Add project</button>
+</div>
+<details id="settings">
+<summary>Manage project searches</summary>
+<form id="edit">
+<input id="title" required maxlength="50" placeholder="Project name" aria-label="Project name">
+<input id="terms" required maxlength="120" placeholder="Public keywords" aria-label="Public keywords">
+<button>Save search</button><button type="button" id="remove">Delete project</button>
+</form>
+<small>Select a project to edit it. GitHub receives your search terms and filters. Use public keywords only.</small>
+</details>
+<nav><button>Feed</button><button>Saved</button><button>Hidden</button>
+<input type="search" id="filter" placeholder="Filter results" aria-label="Filter results">
+<button id="export">Export CSV</button></nav>
+<div id="status" role="status"></div><section id="cards" aria-label="Repositories"></section>
+<small>Stored in this browser when available. Each scan adds up to five unseen results per project. Rankings reflect GitHub search order, recent activity and stars. Review source and license terms before reuse. Independent of GitHub.</small>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const tabs = [...document.querySelectorAll('nav button')].slice(0, 3);
+const storageKey = 'repo-radar-community-v1';
+const examples = [
+  ['Web quality','seo crawler','crawlseo/crawlseo','Explore how a crawler can connect technical issues with search performance.'],
+  ['Publishing','epub','b1rdmania/epubkit','Check table-of-contents cleanup on a copy of an ebook intended for an e-ink display.'],
+  ['API development','OpenAPI validation','mockzilla/mockzilla','Test how an API client responds to delays or unexpected errors.']
+];
+let db = {
+  projects: examples.map(([name,q]) => ({name,q})),
+  items: examples.map(([p,q,id,description]) => ({p,id,description,state:0}))
+};
+let tab = 0, warning = '';
+try {
+  const saved = localStorage.getItem(storageKey);
+  if (saved) db = JSON.parse(saved);
+} catch { warning = 'Local storage unavailable. '; }
+
+function persist(){
+  try { localStorage.setItem(storageKey, JSON.stringify(db)); }
+  catch { warning = 'Could not save changes. Export important results. '; }
+}
+function current(){ return db.projects[$('project').selectedIndex-1]; }
+function fill(){
+  $('title').value = current()?.name || '';
+  $('terms').value = current()?.q || '';
+  $('remove').disabled = !current();
+  $('scan').disabled = !db.projects.length;
+}
+function options(i=0){
+  $('project').replaceChildren(new Option('All projects'), ...db.projects.map(p=>new Option(p.name)));
+  $('project').selectedIndex = i;
+  fill();
+}
+function showProject(i){
+  options(i);
+  tab = 0;
+  $('filter').value = '';
+  render();
+}
+$('project').onchange = () => showProject($('project').selectedIndex);
+$('add').onclick = () => {
+  showProject(0);
+  $('settings').open = true;
+  $('title').focus();
+};
+$('edit').onsubmit = e => {
+  e.preventDefault();
+  const name = $('title').value.trim(), q = $('terms').value.trim();
+  const old = current();
+  if (!name || !q || db.projects.some(p => p !== old && p.name.toLowerCase() === name.toLowerCase())){
+    return render('Use a unique project name and nonempty keywords.');
+  }
+  const i = old ? db.projects.indexOf(old) : db.projects.length;
+  if (old) for (const item of db.items) if (item.p === old.name) item.p = name;
+  db.projects[i] = {name,q};
+  persist();
+  showProject(i+1);
+  $('settings').open = false;
+  render('Search saved. Select Scan GitHub to run it.');
+};
+$('remove').onclick = () => {
+  const p = current();
+  if (!p || !confirm('Remove this project and all its results, including bookmarks?')) return;
+  db.projects = db.projects.filter(x=>x!==p);
+  db.items = db.items.filter(x=>x.p!==p.name);
+  persist();
+  showProject(0);
+};
+function visible(){
+  const query = $('filter').value.toLowerCase();
+  return db.items.filter(r => (!current() || current().name === r.p) &&
+    [r.p,r.id,r.description,r.language,r.license].join(' ').toLowerCase().includes(query));
+}
+function element(tag, value){
+  const el = document.createElement(tag);
+  el.textContent = value;
+  return el;
+}
+function render(message=''){
+  const items = visible();
+  tabs.forEach((b,i)=>{
+    b.textContent = ['Feed','Saved','Hidden'][i]+' '+items.filter(r=>r.state===i).length;
+    b.setAttribute('aria-pressed',String(tab===i));
+  });
+  $('status').textContent = warning+(message || (db.last ? 'Last successful search · '+db.last : 'Starter examples · Scan GitHub to find new repositories.'));
+  const cards = $('cards');
+  cards.replaceChildren();
+  const rows = items.filter(x=>x.state===tab);
+  $('export').disabled = !rows.length;
+  for (const r of rows){
+    const article = element('article',''), footer = element('footer','');
+    const [owner,name] = r.id.split('/');
+    const open = element('a','GitHub');
+    open.href = 'https://github.com/'+r.id;
+    open.target = '_blank';
+    open.rel = 'noopener noreferrer';
+    open.className = 'primary';
+    const facts = r.created ? [r.language,r.license,'★ '+r.stars,'Pushed '+r.push].filter(Boolean).join(' · ') : 'Starter example';
+    article.append(element('b',r.p),element('h2',name),element('small',owner+(r.created?' · Created '+r.created:'')),
+      element('p',r.description),element('small',facts));
+    footer.append(open);
+    for (const destination of [1,2]){
+      const button = element('button',tab===destination?'Restore':destination===1?'Save':'Hide');
+      button.onclick = () => { r.state = tab===destination ? 0 : destination; persist(); render(); };
+      footer.append(button);
+    }
+    article.append(footer);
+    cards.append(article);
+  }
+  if (!rows.length) cards.append(element('p',['No matches. Try a scan or change the filter.','Save a repository to see it here.','Hidden repositories will appear here.'][tab]));
+}
+tabs.forEach((b,i)=>b.onclick=()=>{tab=i; render();});
+$('filter').oninput = ()=>render();
+function csv(value){
+  return '"'+String(value??'').replace(/^\s*[=+@-]/,"'$&").replaceAll('"','""')+'"';
+}
+$('export').onclick = () => {
+  const lines = visible().filter(r=>r.state===tab).map(r=>
+    [r.p,r.id,'https://github.com/'+r.id,r.description,r.language,r.license,r.stars,r.created,r.push].map(csv).join(','));
+  lines.unshift('Project,Repository,URL,Description,Language,License,Stars,Created,Pushed');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  a.download = 'repo-radar.csv';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+};
+function shortlist(items,p,since,seen){
+  return items.filter(v=>v && !v.fork && !v.private && !v.archived && /^[\w.-]+\/[\w.-]+$/.test(v.full_name))
+    .map((v,i)=>({
+      p,id:v.full_name,state:0,description:(v.description||'No description').slice(0,600),
+      stars:v.stargazers_count,language:v.language,license:v.license?.spdx_id==='NOASSERTION'?'Check license':v.license?.spdx_id||'Check license',
+      created:v.created_at.slice(0,10),push:v.pushed_at?.slice(0,10)||'unknown',
+      score:30-i+Math.min(8,Math.log2(1+v.stargazers_count))+(v.pushed_at>=since?5:0)
+    })).sort((a,b)=>b.score-a.score).filter(r=>{
+      const k = r.id.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).slice(0,5);
+}
+$('scan').onclick = async () => {
+  const days = Number($('age').value);
+  const since = new Date(Date.now()-(days||90)*86400000).toISOString().slice(0,10);
+  const projects = current() ? [current()] : db.projects;
+  const fresh = [], errors = [];
+  const controls = document.querySelectorAll('select,input,button');
+  controls.forEach(b=>b.disabled=true);
+  try {
+    for (const p of projects){
+      $('status').textContent = 'Searching for '+p.name+'…';
+      const q = p.q+' is:public archived:false fork:false '+(days?'created':'pushed')+':>='+since;
+      try {
+        const url = 'https://api.github.com/search/repositories?'+new URLSearchParams({q,per_page:'30'});
+        const response = await fetch(url,{credentials:'omit',signal:AbortSignal.timeout(15000)});
+        if ([403,429].includes(response.status)){ errors.push('GitHub limited the scan. Retry later.'); break; }
+        if (!response.ok) throw Error('Search unavailable');
+        const data = await response.json();
+        if (data.incomplete_results) errors.push('Partial results for '+p.name+'.');
+        const seen = new Set(db.items.filter(r=>r.p===p.name).map(r=>r.id.toLowerCase()));
+        fresh.push(...shortlist(data.items,p.name,since,seen));
+        db.last = new Date().toLocaleString();
+      } catch { errors.push('Could not search '+p.name+'. Check the keywords and connection.'); }
+    }
+  } finally {
+    controls.forEach(b=>b.disabled=false);
+    db.items.unshift(...fresh);
+    persist();
+    tab = 0;
+    $('filter').value = '';
+    fill();
+    render([fresh.length+' new matches. Previous results kept.',...errors].join(' '));
+  }
+};
+options();
+render();
+</script>
+</html>
