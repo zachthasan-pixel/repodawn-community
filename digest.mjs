@@ -116,7 +116,7 @@ function literal(text) {
 }
 
 export function formatMarkdown(query, items, generated) {
-  const lines = ['# Repo Radar · ' + literal(query), '', 'Generated ' + generated, ''];
+  const lines = ['# RepoDawn Community · ' + literal(query), '', 'Generated ' + generated, ''];
   if (!items.length) lines.push('No unseen matches in this search.', '');
   for (const r of items) {
     lines.push('## [' + r.repository + '](' + r.url + ')', '',
@@ -137,7 +137,9 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     const markdown = args[0] === '--markdown';
     if (markdown) args.shift();
     const query = args.join(' ');
-    const items = await digest(query, join(homedir(),'.repo-radar-community'), fetch, Date.now(), process.env.RADAR_MODEL);
+    // Keep existing histories and scheduled commands working across the rename.
+    const model = process.env.REPODAWN_MODEL ?? process.env.RADAR_MODEL;
+    const items = await digest(query, join(homedir(),'.repo-radar-community'), fetch, Date.now(), model);
     const generated = new Date().toISOString();
     console.log(markdown ? formatMarkdown(query,items,generated) : JSON.stringify({generated,items}));
   } catch (error) {
